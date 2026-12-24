@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include "esp_lcd_panel_ssd1680.h"
+#include "button.h"
 #include "led.h"
 #include "matter_app.h"
 #include "scd40.h"
@@ -32,6 +33,7 @@ static const char *TAG = "App";
 #define PIN_NUM_EPD_BUSY 10
 #define PIN_NUM_SCL 0
 #define PIN_NUM_SDA 1
+#define PIN_NUM_BUTTON 9
 
 #define LCD_CMD_BITS 8
 #define LCD_PARAM_BITS 8
@@ -234,9 +236,9 @@ void app_main(void) {
   uint8_t *draw_buf = init_ui_buffer();
 
   esp_err_t matter_err = matter_app_start();
+  static char pairing_qr[32];
+  static char pairing_manual[16];
   if (matter_err == ESP_OK) {
-    char pairing_qr[32];
-    char pairing_manual[16];
     if (matter_app_get_pairing_codes(pairing_qr, sizeof(pairing_qr),
                                      pairing_manual,
                                      sizeof(pairing_manual)) == ESP_OK) {
@@ -295,8 +297,44 @@ void app_main(void) {
   ESP_LOGD(TAG, "Start SCD40 periodic measurement");
   ESP_ERROR_CHECK(scd40_start_lp_measurement(scd40_handle));
 
+  ESP_ERROR_CHECK(button_start(PIN_NUM_BUTTON));
+
+  bool showing_pairing = false;
+  int last_minutes = 0;
+
   while (1) {
     vTaskDelay(pdMS_TO_TICKS(1000));
+
+    button_event_t button = button_take_event();
+    if (button == BUTTON_LONG) {
+      blink_led(&led_strip, &color_white);
+      while (button_is_pressed()) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+      }
+      matter_app_factory_reset();
+    } else if (button == BUTTON_SHORT) {
+      matter_app_reopen_pairing();
+    }
+
+    matter_status_t matter_status = matter_app_poll();
+    if (matter_status == MATTER_REMOVED) {
+      // Let the reply to the controller go out first
+      vTaskDelay(pdMS_TO_TICKS(3000));
+      matter_app_factory_reset();
+    }
+    if (matter_status == MATTER_PAIRING && !showing_pairing) {
+      if (draw_pairing_ui(pairing_qr, pairing_manual, draw_buf) == ESP_OK) {
+        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+        showing_pairing = true;
+      }
+    } else if (matter_status != MATTER_PAIRING && showing_pairing) {
+      showing_pairing = false;
+      if (!first_run) {
+        draw_ui(meas_digest, meas_history, last_minutes, draw_buf);
+        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+      }
+    }
+
     if (!scd40_get_data_ready(scd40_handle)) {
       continue;
     }
@@ -323,6 +361,9 @@ void app_main(void) {
         update_minmax_digest();
       }
 
+      matter_app_publish(&meas_digest[0]);
+      last_minutes = minutes;
+
       ESP_LOGD(TAG, "(%d) Temp: %.2f C, RH: %.2f %%, CO2: %d ppm", counter,
                meas_digest[0].temperature, meas_digest[0].humidity,
                meas_digest[0].co2);
@@ -337,8 +378,10 @@ void app_main(void) {
     if (counter % (MEASURE_PER_MINUTE * REFRESH_FREQUENCY_MINUTES) ==
         0) { // every 15 minutes
       ESP_LOGD(TAG, "[%d] Update Graph", minutes);
-      draw_ui(meas_digest, meas_history, minutes, draw_buf);
-      refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+      if (!showing_pairing) {
+        draw_ui(meas_digest, meas_history, minutes, draw_buf);
+        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+      }
 
       scd40_measurement_t quarter_digest;
       get_quarter_digest(meas_history, minutes, &quarter_digest);

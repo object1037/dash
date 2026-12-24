@@ -6,6 +6,7 @@
 #include "fonts.h"
 #include "freertos/idf_additions.h"
 #include "freertos/projdefs.h"
+#include "qrcode.h"
 #include "scd40.h"
 #include "string.h"
 #include <math.h>
@@ -210,4 +211,69 @@ void draw_ui(scd40_measurement_t meas_digest[3],
   // for (int y = 0; y < 11; y++) {
   //   draw_font(4, 107 + y * FONT_SMALL_H, true, y, buf);
   // }
+}
+
+// The display is viewed in landscape: right is -y and down is +x.
+#define QR_QUIET_MODULES 4
+#define PAIRING_DIGIT_ADVANCE (FONT_H - 2)
+
+static void fill_black(int x, int y, int w, int h, uint8_t *buf) {
+  for (int py = y; py < y + h; py++) {
+    for (int px = x; px < x + w; px++) {
+      buf[TO_IDX(px / 8, py)] |= 0x80 >> (px % 8);
+    }
+  }
+}
+
+typedef struct {
+  uint8_t *buf;
+  int text_y; // where the first digit of each row goes
+} pairing_ctx_t;
+
+static void draw_qr(esp_qrcode_handle_t qrcode, void *user_data) {
+  pairing_ctx_t *ctx = user_data;
+  int size = esp_qrcode_get_size(qrcode);
+  int scale = EPD_WIDTH / (size + QR_QUIET_MODULES * 2);
+  int margin = QR_QUIET_MODULES * scale;
+  int left = (EPD_WIDTH - size * scale) / 2;
+  int top = EPD_HEIGHT - margin;
+
+  for (int row = 0; row < size; row++) {
+    for (int col = 0; col < size; col++) {
+      if (esp_qrcode_get_module(qrcode, col, row)) {
+        fill_black(left + row * scale, top - (col + 1) * scale, scale, scale,
+                   ctx->buf);
+      }
+    }
+  }
+  ctx->text_y = top - size * scale - margin - FONT_H;
+}
+
+esp_err_t draw_pairing_ui(const char *qr, const char *manual, uint8_t *buf) {
+  static const int row_x[] = {3, 7, 11};
+  static const int row_digits[] = {4, 3, 4};
+
+  memset(buf, 0x00, BUF_SIZE);
+  pairing_ctx_t ctx = {.buf = buf};
+  esp_qrcode_config_t config = {
+      .display_func_with_cb = draw_qr,
+      .max_qrcode_version = 4,
+      .qrcode_ecc_level = ESP_QRCODE_ECC_LOW,
+      .user_data = &ctx,
+  };
+  esp_err_t err = esp_qrcode_generate(&config, qr);
+  if (err != ESP_OK) {
+    return err;
+  }
+
+  for (int row = 0; row < 3; row++) {
+    for (int i = 0; i < row_digits[row]; i++, manual++) {
+      if (*manual < '0' || *manual > '9') {
+        return ESP_ERR_INVALID_ARG;
+      }
+      draw_font(row_x[row], ctx.text_y - i * PAIRING_DIGIT_ADVANCE, false,
+                *manual - '0', buf);
+    }
+  }
+  return ESP_OK;
 }

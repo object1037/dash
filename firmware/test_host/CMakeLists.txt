@@ -12,3 +12,7 @@ enable_testing()
 add_executable(test_air_quality test_air_quality.c ../main/air_quality.c)
 target_include_directories(test_air_quality PRIVATE ../main)
 add_test(NAME air_quality COMMAND test_air_quality)
+
+add_executable(test_button test_button.c ../main/button.c)
+target_include_directories(test_button PRIVATE ../main)
+add_test(NAME button COMMAND test_button)

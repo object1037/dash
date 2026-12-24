@@ -15,3 +15,6 @@
 uint8_t *init_ui_buffer();
 void refresh_panel(esp_lcd_panel_handle_t panel_handle, SemaphoreHandle_t panel_refreshing_sem, uint8_t *buf);
 void draw_ui(scd40_measurement_t meas_digest[3], scd40_measurement_t meas_history[], int minutes, uint8_t *draw_buf);
+
+/* Draws the Matter QR code and the 11 digit manual pairing code. */
+esp_err_t draw_pairing_ui(const char *qr, const char *manual, uint8_t *draw_buf);

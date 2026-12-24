@@ -1,10 +1,20 @@
 #include "matter_app.h"
 
 #include <app-common/zap-generated/cluster-enums.h>
+#include <app/clusters/air-quality-server/AirQualityCluster.h>
+#include <app/clusters/relative-humidity-measurement-server/CodegenIntegration.h>
+#include <app/clusters/temperature-measurement-server/CodegenIntegration.h>
+#include <app/server/Server.h>
+#include <data_model_provider/esp_matter_data_model_provider.h>
 #include <esp_log.h>
 #include <esp_matter.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <nvs_flash.h>
 #include <setup_payload/OnboardingCodesUtil.h>
+
+#include "air_quality.h"
 
 using namespace esp_matter;
 using namespace chip::app::Clusters;
@@ -113,4 +123,107 @@ esp_err_t matter_app_get_pairing_codes(char *qr, size_t qr_size, char *manual,
     return ESP_FAIL;
   }
   return ESP_OK;
+}
+
+static void set_co2(uint16_t co2_ppm) {
+  // Null tells the controller that there is no reading
+  esp_matter_attr_val_t value = esp_matter_nullable_float(
+      co2_ppm > 0 ? nullable<float>(co2_ppm) : nullable<float>());
+  esp_err_t err = attribute::update(
+      s_air_ep, CarbonDioxideConcentrationMeasurement::Id,
+      CarbonDioxideConcentrationMeasurement::Attributes::MeasuredValue::Id,
+      &value);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Failed to update CO2: %s", esp_err_to_name(err));
+  }
+}
+
+static void set_air_quality(air_quality_t level) {
+  auto *cluster = static_cast<AirQualityCluster *>(
+      data_model::provider::get_instance().registry().Get(
+          chip::app::ConcreteClusterPath(s_air_ep, AirQuality::Id)));
+  if (cluster == nullptr) {
+    ESP_LOGW(TAG, "Air Quality cluster not found");
+    return;
+  }
+  cluster->SetAirQuality(static_cast<AirQuality::AirQualityEnum>(level));
+}
+
+void matter_app_publish(const scd40_measurement_t *meas) {
+  static air_quality_t level = AIR_QUALITY_UNKNOWN;
+
+  if (!esp_matter::is_started()) {
+    return;
+  }
+
+  level = air_quality_next(level, meas->co2);
+  set_co2(meas->co2);
+
+  const lock::ScopedChipStackLock stack_lock(portMAX_DELAY);
+  set_air_quality(level);
+
+  CHIP_ERROR err = TemperatureMeasurement::SetMeasuredValue(
+      s_temp_ep, chip::app::DataModel::MakeNullable(
+                     to_matter_temperature(meas->temperature)));
+  if (err != CHIP_NO_ERROR) {
+    ESP_LOGW(TAG, "Failed to update temperature: %" CHIP_ERROR_FORMAT,
+             err.Format());
+  }
+  err = RelativeHumidityMeasurement::SetMeasuredValue(
+      s_humidity_ep,
+      chip::app::DataModel::MakeNullable(to_matter_humidity(meas->humidity)));
+  if (err != CHIP_NO_ERROR) {
+    ESP_LOGW(TAG, "Failed to update humidity: %" CHIP_ERROR_FORMAT,
+             err.Format());
+  }
+}
+
+matter_status_t matter_app_poll(void) {
+  static bool was_paired = false;
+
+  if (!esp_matter::is_started()) {
+    return MATTER_STANDALONE;
+  }
+
+  const lock::ScopedChipStackLock stack_lock(portMAX_DELAY);
+  chip::Server &server = chip::Server::GetInstance();
+  if (server.GetFabricTable().FabricCount() > 0) {
+    // While the fail-safe is armed the pairing can still be rolled back
+    if (!server.GetFailSafeContext().IsFailSafeArmed()) {
+      was_paired = true;
+    }
+    return MATTER_PAIRED;
+  }
+  if (was_paired) {
+    return MATTER_REMOVED;
+  }
+  return server.GetCommissioningWindowManager().IsCommissioningWindowOpen()
+             ? MATTER_PAIRING
+             : MATTER_STANDALONE;
+}
+
+void matter_app_reopen_pairing(void) {
+  if (matter_app_poll() != MATTER_STANDALONE || !esp_matter::is_started()) {
+    return;
+  }
+
+  const lock::ScopedChipStackLock stack_lock(portMAX_DELAY);
+  CHIP_ERROR err = chip::Server::GetInstance()
+                       .GetCommissioningWindowManager()
+                       .OpenBasicCommissioningWindow();
+  if (err != CHIP_NO_ERROR) {
+    ESP_LOGE(TAG, "Failed to open the pairing window: %" CHIP_ERROR_FORMAT,
+             err.Format());
+  }
+}
+
+void matter_app_factory_reset(void) {
+  if (esp_matter::is_started()) {
+    // Restarts from the Matter task
+    esp_matter::factory_reset();
+    vTaskDelay(pdMS_TO_TICKS(10000));
+    ESP_LOGE(TAG, "Factory reset did not restart the device");
+  }
+  nvs_flash_erase();
+  esp_restart();
 }
