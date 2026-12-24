@@ -6,7 +6,6 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
-#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -368,10 +367,6 @@ void app_main(void) {
       ESP_LOGD(TAG, "(%d) Temp: %.2f C, RH: %.2f %%, CO2: %d ppm", counter,
                meas_digest[0].temperature, meas_digest[0].humidity,
                meas_digest[0].co2);
-
-      printf("HEAP free=%lu min=%lu\n",
-             (unsigned long)esp_get_free_heap_size(),
-             (unsigned long)esp_get_minimum_free_heap_size());
 
       first_run = false;
     }
