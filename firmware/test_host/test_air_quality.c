@@ -28,6 +28,14 @@ static void test_invalid_reading(void) {
   CHECK_EQ(air_quality_next(AIR_QUALITY_GOOD, 0), AIR_QUALITY_UNKNOWN);
 }
 
+static void test_average_leaves_out_failed_readings(void) {
+  CHECK_EQ(co2_average((uint16_t[]){600, 1200}, 2), 900);
+  CHECK_EQ(co2_average((uint16_t[]){0, 1200}, 2), 1200);
+  CHECK_EQ(co2_average((uint16_t[]){1200, 0}, 2), 1200);
+  CHECK_EQ(co2_average((uint16_t[]){0, 0}, 2), 0);
+  CHECK_EQ(co2_average((uint16_t[]){40000, 40000}, 2), 40000);
+}
+
 static void test_unit_conversion(void) {
   CHECK_EQ(to_matter_temperature(23.456f), 2346);
   CHECK_EQ(to_matter_temperature(0.0f), 0);
@@ -42,6 +50,7 @@ int main(void) {
   test_rising();
   test_falling();
   test_invalid_reading();
+  test_average_leaves_out_failed_readings();
   test_unit_conversion();
   return check_failures ? 1 : 0;
 }

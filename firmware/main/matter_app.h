@@ -32,7 +32,8 @@ typedef enum {
 /* Call regularly from a single task. */
 matter_status_t matter_app_poll(void);
 
-/* Opens the pairing window again. Does nothing if paired or already open. */
+/* Opens the pairing window for another 15 minutes. Does nothing if paired or if
+ * a controller is pairing right now. */
 void matter_app_reopen_pairing(void);
 
 /* Erases the pairing and the Wi-Fi settings, then restarts. Do not call while

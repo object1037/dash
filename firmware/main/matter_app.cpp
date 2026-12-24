@@ -188,8 +188,8 @@ matter_status_t matter_app_poll(void) {
   const lock::ScopedChipStackLock stack_lock(portMAX_DELAY);
   chip::Server &server = chip::Server::GetInstance();
   if (server.GetFabricTable().FabricCount() > 0) {
-    // While the fail-safe is armed the pairing can still be rolled back
-    if (!server.GetFailSafeContext().IsFailSafeArmed()) {
+    // Until the fail-safe is fully disarmed the pairing can be rolled back
+    if (server.GetFailSafeContext().IsFailSafeFullyDisarmed()) {
       was_paired = true;
     }
     return MATTER_PAIRED;
@@ -203,14 +203,20 @@ matter_status_t matter_app_poll(void) {
 }
 
 void matter_app_reopen_pairing(void) {
-  if (matter_app_poll() != MATTER_STANDALONE || !esp_matter::is_started()) {
+  if (!esp_matter::is_started()) {
     return;
   }
 
   const lock::ScopedChipStackLock stack_lock(portMAX_DELAY);
-  CHIP_ERROR err = chip::Server::GetInstance()
-                       .GetCommissioningWindowManager()
-                       .OpenBasicCommissioningWindow();
+  chip::Server &server = chip::Server::GetInstance();
+  if (server.GetFabricTable().FabricCount() > 0 ||
+      !server.GetFailSafeContext().IsFailSafeFullyDisarmed()) {
+    return; // paired, or pairing right now
+  }
+  // Close an open window first so that its 15 minutes start over
+  server.GetCommissioningWindowManager().CloseCommissioningWindow();
+  CHIP_ERROR err =
+      server.GetCommissioningWindowManager().OpenBasicCommissioningWindow();
   if (err != CHIP_NO_ERROR) {
     ESP_LOGE(TAG, "Failed to open the pairing window: %" CHIP_ERROR_FORMAT,
              err.Format());

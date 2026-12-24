@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include "esp_lcd_panel_ssd1680.h"
+#include "air_quality.h"
 #include "button.h"
 #include "led.h"
 #include "matter_app.h"
@@ -125,15 +126,15 @@ void update_minmax_digest() {
 void set_minute_digest(scd40_measurement_t *latest_meas) {
   float temp_sum = latest_meas->temperature;
   float rh_sum = latest_meas->humidity;
-  uint32_t co2_sum = latest_meas->co2;
+  uint16_t co2_samples[MEASURE_PER_MINUTE] = {latest_meas->co2};
   for (int i = 0; i < MEASURE_PER_MINUTE - 1; i++) {
     temp_sum += meas_last_minutes[i].temperature;
     rh_sum += meas_last_minutes[i].humidity;
-    co2_sum += meas_last_minutes[i].co2;
+    co2_samples[i + 1] = meas_last_minutes[i].co2;
   }
   meas_digest[0].temperature = temp_sum / (float)(MEASURE_PER_MINUTE);
   meas_digest[0].humidity = rh_sum / (float)(MEASURE_PER_MINUTE);
-  meas_digest[0].co2 = co2_sum / MEASURE_PER_MINUTE;
+  meas_digest[0].co2 = co2_average(co2_samples, MEASURE_PER_MINUTE);
 }
 
 void get_quarter_digest(scd40_measurement_t meas_history[], int current_minute,
@@ -385,7 +386,9 @@ void app_main(void) {
 
       scd40_measurement_t quarter_digest;
       get_quarter_digest(meas_history, minutes, &quarter_digest);
-      printf("%.2f,%.2f,%d\n", quarter_digest.temperature,
+      // The Matter SDK prints log lines in pieces. Start on a new line so that
+      // the row is never appended to one of them.
+      printf("\n%.2f,%.2f,%d\n", quarter_digest.temperature,
              quarter_digest.humidity, quarter_digest.co2);
 
       if (counter > 0) {

@@ -39,3 +39,15 @@ uint16_t to_matter_humidity(float percent) {
   }
   return (uint16_t)lroundf(percent * 100.0f);
 }
+
+uint16_t co2_average(const uint16_t *samples_ppm, int count) {
+  uint32_t sum = 0;
+  int valid = 0;
+  for (int i = 0; i < count; i++) {
+    if (samples_ppm[i] > 0) {
+      sum += samples_ppm[i];
+      valid++;
+    }
+  }
+  return valid > 0 ? sum / valid : 0;
+}

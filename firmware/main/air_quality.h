@@ -19,6 +19,10 @@ typedef enum {
  * reading and gives AIR_QUALITY_UNKNOWN. */
 air_quality_t air_quality_next(air_quality_t prev, uint16_t co2_ppm);
 
+/* Average of the valid samples. 0 ppm means a failed reading and is left out;
+ * the result is 0 if no sample is valid. */
+uint16_t co2_average(const uint16_t *samples_ppm, int count);
+
 /* Hundredths of a degree Celsius. */
 int16_t to_matter_temperature(float celsius);
 
