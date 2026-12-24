@@ -1,4 +1,6 @@
 dependencies:
   espressif/led_strip: ^3.0.0
+  espressif/esp_matter: "~1.6.1"
+  espressif/qrcode: "^0.2.0"
   esp_lcd_ssd1680:
     git: ssh://git@github.com/object1037/esp_lcd_ssd1680.git

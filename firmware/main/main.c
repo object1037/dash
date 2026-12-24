@@ -6,6 +6,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -14,6 +15,7 @@
 
 #include "esp_lcd_panel_ssd1680.h"
 #include "led.h"
+#include "matter_app.h"
 #include "scd40.h"
 #include "ui.h"
 
@@ -177,7 +179,6 @@ void add_history(int minutes) {
 }
 
 void app_main(void) {
-  esp_log_level_set("*", ESP_LOG_INFO);
   /* Configure the peripheral according to the LED type */
   ESP_ERROR_CHECK(configure_led(&led_strip, PIN_NUM_LED));
 
@@ -232,6 +233,19 @@ void app_main(void) {
 
   uint8_t *draw_buf = init_ui_buffer();
 
+  esp_err_t matter_err = matter_app_start();
+  if (matter_err == ESP_OK) {
+    char pairing_qr[32];
+    char pairing_manual[16];
+    if (matter_app_get_pairing_codes(pairing_qr, sizeof(pairing_qr),
+                                     pairing_manual,
+                                     sizeof(pairing_manual)) == ESP_OK) {
+      printf("PAIRING %s %s\n", pairing_qr, pairing_manual);
+    }
+  } else {
+    ESP_LOGE(TAG, "Matter is unavailable: %s", esp_err_to_name(matter_err));
+  }
+
   static SemaphoreHandle_t panel_refreshing_sem;
   panel_refreshing_sem = xSemaphoreCreateBinary();
   xSemaphoreGive(panel_refreshing_sem);
@@ -275,6 +289,9 @@ void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(500));
   }
   blink_led(&led_strip, &color_black);
+  // After a restart without a power cycle the sensor is still measuring and
+  // rejects the start command.
+  scd40_stop_measurement(scd40_handle);
   ESP_LOGD(TAG, "Start SCD40 periodic measurement");
   ESP_ERROR_CHECK(scd40_start_lp_measurement(scd40_handle));
 
@@ -309,6 +326,10 @@ void app_main(void) {
       ESP_LOGD(TAG, "(%d) Temp: %.2f C, RH: %.2f %%, CO2: %d ppm", counter,
                meas_digest[0].temperature, meas_digest[0].humidity,
                meas_digest[0].co2);
+
+      printf("HEAP free=%lu min=%lu\n",
+             (unsigned long)esp_get_free_heap_size(),
+             (unsigned long)esp_get_minimum_free_heap_size());
 
       first_run = false;
     }

@@ -20,6 +20,15 @@ esp_err_t scd40_start_lp_measurement(i2c_master_dev_handle_t dev_handle) {
   return i2c_master_transmit(dev_handle, cmd, sizeof(cmd), -1);
 }
 
+esp_err_t scd40_stop_measurement(i2c_master_dev_handle_t dev_handle) {
+  uint8_t cmd[2];
+  conv_cmd(SCD40_CMD_STOP_PERIODIC_MEASUREMENT, cmd);
+  esp_err_t err = i2c_master_transmit(dev_handle, cmd, sizeof(cmd), -1);
+  // The sensor ignores other commands for 500 ms after this one
+  vTaskDelay(pdMS_TO_TICKS(500));
+  return err;
+}
+
 bool scd40_get_data_ready(i2c_master_dev_handle_t dev_handle) {
   uint8_t cmd[2];
   conv_cmd(SCD40_CMD_GET_DATA_READY_STATUS, cmd);

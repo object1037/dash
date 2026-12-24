@@ -1,2 +1,4 @@
-idf_component_register(SRCS "fonts.c" "ui.c" "scd40.c" "led.c" "main.c"
+idf_component_register(SRCS "air_quality.c" "fonts.c" "ui.c" "scd40.c" "led.c" "matter_app.cpp" "main.c"
                        INCLUDE_DIRS ".")
+
+target_compile_options(${COMPONENT_LIB} PRIVATE "-DCHIP_HAVE_CONFIG_H")
