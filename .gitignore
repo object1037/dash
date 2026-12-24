@@ -4,6 +4,7 @@ dash-backups
 fp-info-cache
 .DS_Store
 firmware/build
+firmware/test_host/build
 firmware/managed_components
 firmware/.cache
 util/.env
