@@ -8,3 +8,4 @@ firmware/test_host/build
 firmware/managed_components
 firmware/.cache
 util/.env
+util/logger.log*

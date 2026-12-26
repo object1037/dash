@@ -145,6 +145,7 @@ void get_quarter_digest(scd40_measurement_t meas_history[], int current_minute,
       .humidity = 0.0f,
       .co2 = 0,
   };
+  uint16_t co2_samples[REFRESH_FREQUENCY_MINUTES];
 
   for (int i = 0; i < REFRESH_FREQUENCY_MINUTES; i++) {
     int minute = current_minute - i;
@@ -153,14 +154,14 @@ void get_quarter_digest(scd40_measurement_t meas_history[], int current_minute,
     }
     average_meas->temperature += meas_history[minute].temperature;
     average_meas->humidity += meas_history[minute].humidity;
-    average_meas->co2 += meas_history[minute].co2;
+    co2_samples[i] = meas_history[minute].co2;
   }
 
   average_meas->temperature =
       average_meas->temperature / (float)(REFRESH_FREQUENCY_MINUTES);
   average_meas->humidity =
       average_meas->humidity / (float)(REFRESH_FREQUENCY_MINUTES);
-  average_meas->co2 = average_meas->co2 / REFRESH_FREQUENCY_MINUTES;
+  average_meas->co2 = co2_average(co2_samples, REFRESH_FREQUENCY_MINUTES);
 }
 
 float filter(float prev_value, float new_meas) {
