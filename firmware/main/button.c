@@ -1,6 +1,7 @@
 #include "button.h"
 
 #define DEBOUNCE_MS 40
+#define DOUBLE_CLICK_MS 400
 #define LONG_PRESS_MS 5000
 
 button_event_t button_update(button_state_t *state, bool pressed,
@@ -9,14 +10,33 @@ button_event_t button_update(button_state_t *state, bool pressed,
     state->held_ms += elapsed_ms;
     if (state->held_ms >= LONG_PRESS_MS && !state->long_fired) {
       state->long_fired = true;
+      state->clicked = false;
       return BUTTON_LONG;
     }
     return BUTTON_NONE;
   }
 
-  bool is_short = state->held_ms >= DEBOUNCE_MS && !state->long_fired;
-  *state = (button_state_t){0};
-  return is_short ? BUTTON_SHORT : BUTTON_NONE;
+  bool is_click = state->held_ms >= DEBOUNCE_MS && !state->long_fired;
+  state->held_ms = 0;
+  state->long_fired = false;
+
+  if (is_click && !state->clicked) {
+    state->clicked = true;
+    state->gap_ms = 0;
+    return BUTTON_NONE;
+  }
+  if (is_click) {
+    state->clicked = false;
+    return BUTTON_DOUBLE;
+  }
+  if (state->clicked) {
+    state->gap_ms += elapsed_ms;
+    if (state->gap_ms >= DOUBLE_CLICK_MS) {
+      state->clicked = false;
+      return BUTTON_SHORT;
+    }
+  }
+  return BUTTON_NONE;
 }
 
 #ifdef ESP_PLATFORM
@@ -39,10 +59,10 @@ static void poll_button(void *arg) {
   button_event_t event = button_update(&state, button_is_pressed(), POLL_MS);
   if (event == BUTTON_LONG) {
     atomic_store(&s_pending, BUTTON_LONG);
-  } else if (event == BUTTON_SHORT) {
-    // Do not replace a long press that has not been handled yet
+  } else if (event != BUTTON_NONE) {
+    // Do not replace a press that has not been handled yet
     button_event_t none = BUTTON_NONE;
-    atomic_compare_exchange_strong(&s_pending, &none, BUTTON_SHORT);
+    atomic_compare_exchange_strong(&s_pending, &none, event);
   }
 }
 

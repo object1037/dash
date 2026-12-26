@@ -16,6 +16,7 @@ Dash joins Apple Home as a Matter over Wi-Fi accessory and reports temperature, 
 Button on the M5Stamp C3U:
 
 - Short press: show the pairing code again, if the device is not paired.
+- Double click: turn the display upside down. The setting is kept after a restart.
 - Hold for 5 seconds until the LED turns on, then release: erase the pairing and the Wi-Fi settings, and restart.
 
 ## Build

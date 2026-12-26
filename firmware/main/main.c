@@ -17,6 +17,7 @@
 #include "button.h"
 #include "led.h"
 #include "matter_app.h"
+#include "orientation.h"
 #include "scd40.h"
 #include "ui.h"
 
@@ -66,6 +67,7 @@ scd40_measurement_t meas_history[GRAPH_WIDTH] = {{
 int counter = 0;
 bool first_run = true;
 bool first_quarter = true;
+bool flipped = false;
 
 // --- display callbacks
 
@@ -180,6 +182,15 @@ void add_history(int minutes) {
       (uint16_t)(filter(meas_prev.co2, meas_digest[0].co2));
 }
 
+// Sends a freshly drawn picture in the selected orientation
+void show(esp_lcd_panel_handle_t panel_handle,
+          SemaphoreHandle_t panel_refreshing_sem, uint8_t *draw_buf) {
+  if (flipped) {
+    rotate_180(draw_buf, BUF_SIZE);
+  }
+  refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+}
+
 void app_main(void) {
   /* Configure the peripheral according to the LED type */
   ESP_ERROR_CHECK(configure_led(&led_strip, PIN_NUM_LED));
@@ -235,7 +246,8 @@ void app_main(void) {
 
   uint8_t *draw_buf = init_ui_buffer();
 
-  esp_err_t matter_err = matter_app_start();
+  esp_err_t matter_err = matter_app_start(); // also initializes NVS
+  flipped = orientation_load();
   static char pairing_qr[32];
   static char pairing_manual[16];
   if (matter_err == ESP_OK) {
@@ -314,6 +326,14 @@ void app_main(void) {
       matter_app_factory_reset();
     } else if (button == BUTTON_SHORT) {
       matter_app_reopen_pairing();
+    } else if (button == BUTTON_DOUBLE) {
+      flipped = !flipped;
+      orientation_save(flipped);
+      if (showing_pairing || !first_run) {
+        // The buffer still holds what is on the display
+        rotate_180(draw_buf, BUF_SIZE);
+        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+      }
     }
 
     matter_status_t matter_status = matter_app_poll();
@@ -324,14 +344,14 @@ void app_main(void) {
     }
     if (matter_status == MATTER_PAIRING && !showing_pairing) {
       if (draw_pairing_ui(pairing_qr, pairing_manual, draw_buf) == ESP_OK) {
-        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+        show(panel_handle, panel_refreshing_sem, draw_buf);
         showing_pairing = true;
       }
     } else if (matter_status != MATTER_PAIRING && showing_pairing) {
       showing_pairing = false;
       if (!first_run) {
         draw_ui(meas_digest, meas_history, last_minutes, draw_buf);
-        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+        show(panel_handle, panel_refreshing_sem, draw_buf);
       }
     }
 
@@ -376,7 +396,7 @@ void app_main(void) {
       ESP_LOGD(TAG, "[%d] Update Graph", minutes);
       if (!showing_pairing) {
         draw_ui(meas_digest, meas_history, minutes, draw_buf);
-        refresh_panel(panel_handle, panel_refreshing_sem, draw_buf);
+        show(panel_handle, panel_refreshing_sem, draw_buf);
       }
 
       scd40_measurement_t quarter_digest;
